@@ -8,8 +8,9 @@
 // must be set, otherwise the Camera page is simply not added):
 //   #define UNIFI_HOST       "https://192.168.1.1"   // Protect console, no trailing slash
 //   #define UNIFI_API_KEY    "..."                   // Protect > Settings > Control Plane > Integrations
-//   #define UNIFI_CAMERA_IDS   {"<camera id>"}       // from GET /proxy/protect/integration/v1/cameras
-//   #define UNIFI_CAMERA_NAMES {"Front door"}        // same length as the ID list
+//   #define UNIFI_CAMERA_NAMES {"Front door"}        // matched (case-insensitive, substring) against Protect camera names
+//   #define UNIFI_CAMERA_IDS   {"<camera id>"}       // OPTIONAL fallback only; IDs are looked up by name
+//                                                    // at runtime because Protect changes them on re-adoption
 //
 // Uses Protect's Integration API snapshot endpoint (JPEG, X-API-KEY header).
 // Frames are fetched on the network task ONLY while the Camera page is
@@ -26,6 +27,10 @@
 #endif
 #ifndef UNIFI_CAMERA_NAMES
 #define UNIFI_CAMERA_NAMES {}
+#endif
+// Camera shown first on the Camera page (matched against UNIFI_CAMERA_NAMES, case-insensitive). Optional.
+#ifndef UNIFI_DEFAULT_CAMERA
+#define UNIFI_DEFAULT_CAMERA ""
 #endif
 #ifndef UNIFI_NUM_CAMERAS
 #define UNIFI_NUM_CAMERAS 0
@@ -62,5 +67,10 @@ private:
     uint32_t lastFetchDurMs = 0;
     String status = "idle";
 
+    static constexpr int MAX_CAMERAS = 8;
+    String resolvedIds[MAX_CAMERAS];  // looked up by name from Protect; survives re-adoption
+    uint32_t lastResolveMs = 0;
+
+    bool resolveIds();  // GET /cameras and match configured names to current IDs
     bool fetchNow(int cameraIndex);
 };

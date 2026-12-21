@@ -1,12 +1,13 @@
 #include "clock_weather_page.h"
+#include "../screen.h"
 
 #include "weather_icon.h"
 
 namespace {
 // Layout without the power row; everything is shifted down by yOff when it's shown.
-constexpr int POWER_ROW_H = 26;
-constexpr int WEATHER_Y0 = 151;
-constexpr int WEATHER_H = 60;
+constexpr int POWER_ROW_H = sy(26);
+constexpr int WEATHER_Y0 = sy(151);
+constexpr int WEATHER_H = sy(60);
 
 // A genuinely dim red rather than TFT_RED's full saturation, to match the
 // dimmed backlight/LED at night (see main.cpp's night-mode handling).
@@ -39,10 +40,61 @@ void drawBatteryIcon(TFT_eSPI &tft, int x, int y, int percent, uint16_t fillColo
     }
 }
 
-// Small lightning bolt for house load, centered at (cx, cy).
-void drawBoltIcon(TFT_eSPI &tft, int cx, int cy, uint16_t color) {
-    tft.fillTriangle(cx, cy - 8, cx + 6, cy - 8, cx, cy, color);
-    tft.fillTriangle(cx, cy, cx + 6, cy - 8, cx + 6, cy, color);
+// Lightning bolt, centered at (cx, cy), about 12 wide x 23 tall. Solid for the
+// EG4 (house) load, outline only for the shed's Victron.
+struct BoltPt {
+    int8_t x, y;
+};
+constexpr BoltPt BOLT[] = {{3, -11}, {-5, 2}, {-1, 2}, {-3, 11}, {5, -3}, {1, -3}};
+constexpr int BOLT_N = 6;
+constexpr int BOLT_W = 12;
+
+void drawBolt(TFT_eSPI &tft, int cx, int cy, uint16_t color, bool hollow) {
+    if (hollow) {
+        for (int i = 0; i < BOLT_N; i++) {
+            const BoltPt &a = BOLT[i];
+            const BoltPt &b = BOLT[(i + 1) % BOLT_N];
+            tft.drawLine(cx + a.x, cy + a.y, cx + b.x, cy + b.y, color);
+        }
+        return;
+    }
+    // Even-odd scanline fill (the bolt is concave, so no simple triangle fan).
+    for (int y = -11; y <= 11; y++) {
+        int xs[BOLT_N];
+        int n = 0;
+        for (int i = 0; i < BOLT_N; i++) {
+            const BoltPt &a = BOLT[i];
+            const BoltPt &b = BOLT[(i + 1) % BOLT_N];
+            if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+                xs[n++] = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+            }
+        }
+        for (int a = 1; a < n; a++) {  // tiny insertion sort
+            for (int b = a; b > 0 && xs[b] < xs[b - 1]; b--) {
+                int t = xs[b];
+                xs[b] = xs[b - 1];
+                xs[b - 1] = t;
+            }
+        }
+        for (int k = 0; k + 1 < n; k += 2) {
+            tft.drawFastHLine(cx + xs[k], cy + y, xs[k + 1] - xs[k] + 1, color);
+        }
+    }
+}
+
+// Upright battery (nub on top) for the shed, centered vertically on cy.
+constexpr int VBATT_W = 12;
+void drawVerticalBattery(TFT_eSPI &tft, int x, int cy, int percent, uint16_t fillColor) {
+    constexpr int H = 20, NUB = 2;
+    int y = cy - H / 2 + 1;
+    tft.drawRoundRect(x, y, VBATT_W, H, 2, TFT_WHITE);
+    tft.fillRect(x + VBATT_W / 2 - 2, y - NUB, 4, NUB, TFT_WHITE);
+    int innerH = H - 4;
+    int fillH = (innerH * constrain(percent, 0, 100)) / 100;
+    tft.fillRect(x + 2, y + 2, VBATT_W - 4, innerH, TFT_BLACK);
+    if (fillH > 0) {
+        tft.fillRect(x + 2, y + 2 + innerH - fillH, VBATT_W - 4, fillH, fillColor);
+    }
 }
 }  // namespace
 
@@ -54,7 +106,7 @@ void ClockWeatherPage::begin(TFT_eSPI &tftRef, const WeatherManager &weatherRef,
 }
 
 void ClockWeatherPage::onShow() {
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
     lastDrawnHour = -1;
     lastDrawnMinute = -1;
     lastDrawnYday = -1;
@@ -64,6 +116,8 @@ void ClockWeatherPage::onShow() {
     lastPowerValid = false;
     lastBatteryDrawn = -9999;
     lastLoadDrawn = -9999;
+    lastShedBatteryDrawn = -9999;
+    lastShedLoadDrawn = -9999;
 }
 
 void ClockWeatherPage::drawPowerRow() {
@@ -71,33 +125,87 @@ void ClockWeatherPage::drawPowerRow() {
         return;
     }
     const HomePowerData &p = power->data();
-    if (p.valid == lastPowerValid && p.batteryPercent == lastBatteryDrawn && p.loadWatts == lastLoadDrawn) {
+    // -1 = no reading (HA unknown/unavailable): drawn as "--", not as 0.
+    const int batt = p.batteryKnown ? p.batteryPercent : -1;
+    const int load = p.loadKnown ? p.loadWatts : -1;
+    const bool showShed = p.shedConfigured;
+    const int shedBatt = p.shedBatteryKnown ? p.shedBatteryPercent : -1;
+    const int shedLoad = p.shedLoadKnown ? p.shedLoadWatts : -1;
+    if (p.valid == lastPowerValid && batt == lastBatteryDrawn && load == lastLoadDrawn &&
+        shedBatt == lastShedBatteryDrawn && shedLoad == lastShedLoadDrawn) {
         return;
     }
     lastPowerValid = p.valid;
-    lastBatteryDrawn = p.batteryPercent;
-    lastLoadDrawn = p.loadWatts;
+    lastBatteryDrawn = batt;
+    lastLoadDrawn = load;
+    lastShedBatteryDrawn = shedBatt;
+    lastShedLoadDrawn = shedLoad;
 
-    tft->fillRect(0, 0, 320, POWER_ROW_H, TFT_BLACK);
+    tft->fillRect(0, 0, SCREEN_W, POWER_ROW_H, TFT_BLACK);
     if (!p.valid) {
         return;
     }
 
-    uint16_t battColor = batteryColor(*tft, p.batteryPercent);
-    drawBatteryIcon(*tft, 10, 7, p.batteryPercent, battColor);
+    const int mid = POWER_ROW_H / 2;
+    char battTxt[8], shedBattTxt[8], loadTxt[10], shedLoadTxt[10];
+    auto fmt = [](char *out, size_t n, int v, const char *unit) {
+        if (v >= 0) {
+            snprintf(out, n, "%d%s", v, unit);
+        } else {
+            snprintf(out, n, "--");
+        }
+    };
+    fmt(battTxt, sizeof(battTxt), batt, "%");
+    fmt(shedBattTxt, sizeof(shedBattTxt), shedBatt, "%");
+    fmt(loadTxt, sizeof(loadTxt), load, "W");
+    fmt(shedLoadTxt, sizeof(shedLoadTxt), shedLoad, "W");
 
-    char buf[16];
+    // Left: [horizontal battery] EG4 %   [upright battery] shed %
+    // Right: [hollow bolt] shed W   [solid bolt] EG4 W
+    constexpr int BATT_W = 22, ICON_GAP = 8, BLOCK_GAP = 14, SIDE = 10;
+    const int leftX = sx(SIDE);
+    // Font 4 when everything fits on the row (worst case sums the four strings),
+    // otherwise the smaller font 2 -- the 320-px boards can run out of room.
+    auto rowWidth = [&](int font) {
+        int w = leftX + BATT_W + ICON_GAP + tft->textWidth(battTxt, font) + SIDE + BOLT_W + ICON_GAP +
+                tft->textWidth(loadTxt, font);
+        if (showShed) {
+            w += BLOCK_GAP + VBATT_W + ICON_GAP + tft->textWidth(shedBattTxt, font) + BLOCK_GAP + BOLT_W +
+                 ICON_GAP + tft->textWidth(shedLoadTxt, font);
+        }
+        return w + BLOCK_GAP;  // keep a gap between the left and right groups
+    };
+    const int font = rowWidth(4) <= SCREEN_W ? 4 : 2;
+
+    uint16_t battColor = batt >= 0 ? batteryColor(*tft, batt) : TFT_DARKGREY;
+    drawBatteryIcon(*tft, leftX, mid - 6, batt >= 0 ? batt : 0, battColor);
     tft->setTextDatum(ML_DATUM);
     tft->setTextColor(battColor, TFT_BLACK);
-    snprintf(buf, sizeof(buf), "%d%%", p.batteryPercent);
-    tft->drawString(buf, 10 + 22 + 8, 13, 4);
+    int x = leftX + BATT_W + ICON_GAP;
+    x += tft->drawString(battTxt, x, mid, font);
+    if (showShed) {
+        x += BLOCK_GAP;
+        uint16_t sc = shedBatt >= 0 ? batteryColor(*tft, shedBatt) : TFT_DARKGREY;
+        drawVerticalBattery(*tft, x, mid, shedBatt >= 0 ? shedBatt : 0, sc);
+        x += VBATT_W + ICON_GAP;
+        tft->setTextColor(sc, TFT_BLACK);
+        tft->drawString(shedBattTxt, x, mid, font);
+    }
 
-    snprintf(buf, sizeof(buf), "%dW", p.loadWatts);
     tft->setTextDatum(MR_DATUM);
-    tft->setTextColor(TFT_ORANGE, TFT_BLACK);
-    int rw = tft->drawString(buf, 305, 13, 4);
-    drawBoltIcon(*tft, 305 - rw - 14, 13, TFT_ORANGE);
-
+    int rx = SCREEN_W - sx(SIDE);
+    uint16_t loadColor = load >= 0 ? TFT_ORANGE : TFT_DARKGREY;
+    tft->setTextColor(loadColor, TFT_BLACK);
+    rx -= tft->drawString(loadTxt, rx, mid, font) + ICON_GAP + BOLT_W / 2;
+    drawBolt(*tft, rx, mid, loadColor, false);
+    rx -= BOLT_W / 2;
+    if (showShed) {
+        rx -= BLOCK_GAP;
+        uint16_t shedColor = shedLoad >= 0 ? TFT_ORANGE : TFT_DARKGREY;
+        tft->setTextColor(shedColor, TFT_BLACK);
+        rx -= tft->drawString(shedLoadTxt, rx, mid, font) + ICON_GAP + BOLT_W / 2;
+        drawBolt(*tft, rx, mid, shedColor, true);
+    }
     tft->setTextDatum(TL_DATUM);
 }
 
@@ -108,7 +216,7 @@ void ClockWeatherPage::drawTime(const struct tm &timeinfo) {
     lastDrawnHour = timeinfo.tm_hour;
     lastDrawnMinute = timeinfo.tm_min;
 
-    tft->fillRect(0, 2 + yOff, 320, 102, TFT_BLACK);
+    tft->fillRect(0, 2 + yOff, SCREEN_W, sy(102), TFT_BLACK);
 
     int hour12 = timeinfo.tm_hour % 12;
     if (hour12 == 0) {
@@ -131,17 +239,17 @@ void ClockWeatherPage::drawTime(const struct tm &timeinfo) {
     // weighs the big digits more than the small AM/PM suffix -- nudged
     // right a bit to compensate, but clamped so a wide time (e.g. "12:59")
     // can't push the AM/PM suffix past the right edge of the panel.
-    int startX = (320 - (timeW + GAP + ampmW)) / 2 + 10;
-    int maxStartX = 320 - RIGHT_MARGIN - ampmW - GAP - timeW;
+    int startX = (SCREEN_W - (timeW + GAP + ampmW)) / 2 + 10;
+    int maxStartX = SCREEN_W - RIGHT_MARGIN - ampmW - GAP - timeW;
     startX = min(startX, maxStartX);
 
     tft->setTextColor(nightMode ? dimRed(*tft) : TFT_CYAN, TFT_BLACK);
     tft->setTextDatum(ML_DATUM);
     tft->setTextSize(2);
-    tft->drawString(buf, startX, 59 + yOff, 7);
+    tft->drawString(buf, startX, sy(59) + yOff, 7);
     tft->setTextSize(1);
 
-    tft->drawString(ampm, startX + timeW + GAP, 59 + yOff, 4);
+    tft->drawString(ampm, startX + timeW + GAP, sy(59) + yOff, 4);
     tft->setTextDatum(TL_DATUM);
 }
 
@@ -151,16 +259,16 @@ void ClockWeatherPage::drawDate(const struct tm &timeinfo) {
     }
     lastDrawnYday = timeinfo.tm_yday;
 
-    tft->fillRect(0, 104 + yOff, 320, 30, TFT_BLACK);
+    tft->fillRect(0, sy(104) + yOff, SCREEN_W, sy(30), TFT_BLACK);
     char buf[40];
     strftime(buf, sizeof(buf), "%A, %B %d", &timeinfo);
 
     tft->setTextColor(nightMode ? dimRed(*tft) : TFT_GREEN, TFT_BLACK);
     tft->setTextDatum(MC_DATUM);
-    tft->drawString(buf, 160, 119 + yOff, 4);
+    tft->drawString(buf, SCREEN_CX, sy(119) + yOff, 4);
     tft->setTextDatum(TL_DATUM);
 
-    tft->drawFastHLine(90, 138 + yOff, 140, TFT_DARKGREY);
+    tft->drawFastHLine(SCREEN_CX - 70, sy(138) + yOff, 140, TFT_DARKGREY);
 }
 
 void ClockWeatherPage::drawWeather() {
@@ -174,30 +282,30 @@ void ClockWeatherPage::drawWeather() {
     lastTempDrawn = roundedTemp;
     lastWeatherCodeDrawn = w.weatherCode;
 
-    tft->fillRect(0, WEATHER_Y0 + yOff, 320, WEATHER_H, TFT_BLACK);
+    tft->fillRect(0, WEATHER_Y0 + yOff, SCREEN_W, WEATHER_H, TFT_BLACK);
 
     if (!w.valid) {
         tft->setTextColor(TFT_WHITE, TFT_BLACK);
         tft->setTextDatum(MC_DATUM);
-        tft->drawString("Weather unavailable", 160, WEATHER_Y0 + yOff + WEATHER_H / 2, 4);
+        tft->drawString("Weather unavailable", SCREEN_CX, WEATHER_Y0 + yOff + WEATHER_H / 2, 4);
         tft->setTextDatum(TL_DATUM);
         return;
     }
 
     int cy = WEATHER_Y0 + yOff + WEATHER_H / 2;
     int iconOverride = nightMode ? static_cast<int>(dimRed(*tft)) : -1;
-    drawWeatherIcon(*tft, weatherCodeToIcon(w.weatherCode), 95, cy - 6, 2, iconOverride);
+    drawWeatherIcon(*tft, weatherCodeToIcon(w.weatherCode), sx(95), cy - 6, 2, iconOverride);
 
     char buf[16];
     snprintf(buf, sizeof(buf), "%dF", roundedTemp);
-    tft->setTextColor(nightMode ? dimRed(*tft) : TFT_WHITE, TFT_BLACK);
+    tft->setTextColor(nightMode ? dimRed(*tft) : weatherTempColor(w.currentTempF), TFT_BLACK);
     tft->setTextDatum(ML_DATUM);
     tft->setTextSize(2);
-    tft->drawString(buf, 155, cy - 10, 4);
+    tft->drawString(buf, sx(155), cy - 10, 4);
     tft->setTextSize(1);
 
     tft->setTextColor(nightMode ? dimRed(*tft) : TFT_SILVER, TFT_BLACK);
-    tft->drawString(weatherCodeToText(w.weatherCode), 155, cy + 20, 4);
+    tft->drawString(weatherCodeToText(w.weatherCode), sx(155), cy + 20, 4);
     tft->setTextDatum(TL_DATUM);
 }
 

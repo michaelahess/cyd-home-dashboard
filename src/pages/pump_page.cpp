@@ -1,20 +1,21 @@
 #include "pump_page.h"
+#include "../screen.h"
 
 #include <time.h>
 
 namespace {
 constexpr uint32_t REDRAW_INTERVAL_MS = 1000;
-constexpr int ROW_Y0 = 28, ROW_H = 44;
+constexpr int ROW_Y0 = sy(28), ROW_H = sy(44);
 
 void drawRow(TFT_eSPI &tft, int y, const char *label, const String &value, uint16_t color) {
-    tft.fillRect(0, y, 320, ROW_H, TFT_BLACK);
-    tft.drawFastHLine(10, y + ROW_H - 1, 300, TFT_DARKGREY);
+    tft.fillRect(0, y, SCREEN_W, ROW_H, TFT_BLACK);
+    tft.drawFastHLine(sx(10), y + ROW_H - 1, SCREEN_W - 2 * sx(10), TFT_DARKGREY);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-    tft.drawString(label, 14, y + 6, 2);
+    tft.drawString(label, sx(14), y + sy(6), 2);
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(color, TFT_BLACK);
-    tft.drawString(value, 306, y + ROW_H / 2 + 8, 4);
+    tft.drawString(value, SCREEN_W - 14, y + ROW_H / 2 + 8, 4);
     tft.setTextDatum(TL_DATUM);
 }
 
@@ -36,10 +37,10 @@ void PumpPage::begin(TFT_eSPI &tftRef, const FishPumpManager &pumpRef) {
 }
 
 void PumpPage::onShow() {
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
     tft->setTextDatum(TC_DATUM);
-    tft->drawString("Fish Pump", 160, 4, 4);
+    tft->drawString("Fish Pump", SCREEN_CX, 4, 4);
     tft->setTextDatum(TL_DATUM);
     lastDrawMs = 0;
     hasLastDrawn = false;
@@ -55,10 +56,10 @@ void PumpPage::drawAll() {
     const FishPumpData &p = pump->data();
 
     if (!p.valid) {
-        tft->fillRect(0, ROW_Y0, 320, 4 * ROW_H, TFT_BLACK);
+        tft->fillRect(0, ROW_Y0, SCREEN_W, 4 * ROW_H, TFT_BLACK);
         tft->setTextColor(TFT_WHITE, TFT_BLACK);
         tft->setTextDatum(MC_DATUM);
-        tft->drawString("Pump data unavailable", 160, ROW_Y0 + 2 * ROW_H, 4);
+        tft->drawString("Pump data unavailable", SCREEN_CX, ROW_Y0 + 2 * ROW_H, 4);
         tft->setTextDatum(TL_DATUM);
         return;
     }

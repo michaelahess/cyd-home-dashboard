@@ -1,13 +1,23 @@
 #include "hvac_page.h"
+#include "../screen.h"
 
 namespace {
 constexpr uint32_t REDRAW_INTERVAL_MS = 1000;
-constexpr int ROW_Y0 = 32;
+#if defined(CYD_BIG)
+// Title (font 4) ends at y=30 and the subtitle (font 2, 16px) sits under it,
+// so the rows start below both -- otherwise the first row's fill clips the
+// subtitle. 5 rows x 40px from y=48 end at 248, the top of the bottom nav zone.
+constexpr int ROW_Y0 = 48;
+constexpr int SUBTITLE_Y = 30;
+#else
+constexpr int ROW_Y0 = sy(32);
+constexpr int SUBTITLE_Y = sy(26);
+#endif
 // 36, not 40 -- at 40, the last row (5 zones * 40 + 32 = 232) extended past
 // y=216, main.cpp's bottom page-nav boundary, so a tap on the lower part of
 // the last row silently changed pages instead of opening that zone. 36
 // keeps all rows (32..212) clear of that boundary.
-constexpr int ROW_H = 36;
+constexpr int ROW_H = sy(36);
 
 // Detail-view layout. This view disables main.cpp's top/bottom
 // page-navigation edge strips entirely (see HvacPage::blocksPageNav()) --
@@ -16,20 +26,23 @@ constexpr int ROW_H = 36;
 // bottom. That reclaimed space is a footer showing outside temperature,
 // which also puts a real target where an accidental low tap used to
 // silently flip to the next page instead of hitting Fan.
-constexpr int BACK_X = 0, BACK_Y = 24, BACK_W = 90, BACK_H = 30;
+constexpr int BACK_X = 0, BACK_Y = sy(24), BACK_W = sx(90), BACK_H = sy(30);
 // Back's actual tap target is bigger than its drawn button and reaches all
 // the way to the top edge -- that corner is otherwise empty (the zone-name
 // title is centered) and page-nav is fully disabled on this screen anyway
 // (see blocksPageNav()), so there's no downside to being generous here. A
 // resistive panel's calibration is typically least accurate right at the
 // extreme corners, and this is exactly that corner.
-constexpr int BACK_HIT_X = 0, BACK_HIT_Y = 0, BACK_HIT_W = 110, BACK_HIT_H = 58;
-constexpr int MODE_BTN_Y = 60, MODE_BTN_H = 40, MODE_BTN_W = 76, MODE_BTN_GAP = 4;
-constexpr int SETPOINT_Y = 106, SETPOINT_H = 63;
-constexpr int MINUS_X = 15, MINUS_W = 60;
-constexpr int PLUS_X = 245, PLUS_W = 60;
-constexpr int FAN_X = 60, FAN_Y = 175, FAN_W = 200, FAN_H = 30;
-constexpr int FOOTER_Y = 210, FOOTER_H = 30;
+constexpr int BACK_HIT_X = 0, BACK_HIT_Y = 0, BACK_HIT_W = sx(110), BACK_HIT_H = sy(58);
+constexpr int MODE_BTN_Y = sy(60), MODE_BTN_H = sy(40), MODE_BTN_GAP = sx(4);
+// Four buttons + gaps span the width: 76px at 320 (as before), 112px at 480.
+constexpr int MODE_BTN_X0 = sx(4);
+constexpr int MODE_BTN_W = (SCREEN_W - 2 * MODE_BTN_X0 - 3 * MODE_BTN_GAP) / 4 + (SCREEN_W == 320 ? 1 : 0);
+constexpr int SETPOINT_Y = sy(106), SETPOINT_H = sy(63);
+constexpr int MINUS_X = sx(15), MINUS_W = sx(60);
+constexpr int PLUS_X = sx(245), PLUS_W = sx(60);
+constexpr int FAN_X = sx(60), FAN_Y = sy(175), FAN_W = sx(200), FAN_H = sy(30);
+constexpr int FOOTER_Y = sy(210), FOOTER_H = SCREEN_H - sy(210);
 
 const char *MODE_COMMANDS[4] = {"off", "heat", "cool", "auto"};
 const char *MODE_LABELS[4] = {"OFF", "HEAT", "COOL", "AUTO"};
@@ -75,18 +88,18 @@ bool HvacPage::sameValues(const HvacZoneData &a, const HvacZoneData &b) {
 }
 
 void HvacPage::drawListRow(int y, const HvacZoneData &z) {
-    tft->fillRect(0, y, 320, ROW_H, TFT_BLACK);
-    tft->drawFastHLine(10, y + ROW_H - 1, 300, TFT_DARKGREY);
+    tft->fillRect(0, y, SCREEN_W, ROW_H, TFT_BLACK);
+    tft->drawFastHLine(sx(10), y + ROW_H - 1, SCREEN_W - 2 * sx(10), TFT_DARKGREY);
 
     int cy = y + ROW_H / 2;
     tft->setTextDatum(ML_DATUM);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
-    tft->drawString(z.label, 12, cy, 4);
+    tft->drawString(z.label, sx(12), cy, 4);
 
     if (!z.valid) {
         tft->setTextColor(TFT_DARKGREY, TFT_BLACK);
         tft->setTextDatum(MR_DATUM);
-        tft->drawString("-", 308, cy, 4);
+        tft->drawString("-", SCREEN_W - 12, cy, 4);
         tft->setTextDatum(TL_DATUM);
         return;
     }
@@ -94,7 +107,7 @@ void HvacPage::drawListRow(int y, const HvacZoneData &z) {
     String modeText = z.mode;
     modeText.toUpperCase();
     tft->setTextColor(modeColorFor(*tft, z.mode), TFT_BLACK);
-    tft->drawString(modeText.length() ? modeText : "-", 110, cy, 4);
+    tft->drawString(modeText.length() ? modeText : "-", sx(110), cy, 4);
 
     char buf[24];
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
@@ -106,17 +119,17 @@ void HvacPage::drawListRow(int y, const HvacZoneData &z) {
     } else {
         snprintf(buf, sizeof(buf), "%.0fF", z.currentTempF);
     }
-    tft->drawString(buf, 308, cy, 4);
+    tft->drawString(buf, SCREEN_W - 12, cy, 4);
     tft->setTextDatum(TL_DATUM);
 }
 
 void HvacPage::drawList() {
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
     tft->setTextDatum(TC_DATUM);
-    tft->drawString("HVAC", 160, 4, 4);
+    tft->drawString("HVAC", SCREEN_CX, 4, 4);
     tft->setTextColor(TFT_DARKGREY, TFT_BLACK);
-    tft->drawString("tap a zone to control it", 160, 26, 2);
+    tft->drawString("tap a zone to control it", SCREEN_CX, SUBTITLE_Y, 2);
     tft->setTextDatum(TL_DATUM);
 
     for (int i = 0; i < HvacZonesManager::NUM_ZONES; i++) {
@@ -143,11 +156,11 @@ void HvacPage::drawDetail() {
         return;
     }
     HvacZoneData z = hvac->data(selectedZone);
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
 
     tft->setTextDatum(TC_DATUM);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
-    tft->drawString(z.label, 160, 4, 4);
+    tft->drawString(z.label, SCREEN_CX, 4, 4);
 
     tft->setTextDatum(ML_DATUM);
     tft->setTextColor(TFT_CYAN, TFT_BLACK);
@@ -157,10 +170,10 @@ void HvacPage::drawDetail() {
     tft->setTextDatum(MR_DATUM);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
     snprintf(buf, sizeof(buf), "%.0fF now", z.currentTempF);
-    tft->drawString(buf, 312, BACK_Y + BACK_H / 2, 2);
+    tft->drawString(buf, SCREEN_W - 8, BACK_Y + BACK_H / 2, 2);
 
     for (int i = 0; i < 4; i++) {
-        int bx = 4 + i * (MODE_BTN_W + MODE_BTN_GAP);
+        int bx = MODE_BTN_X0 + i * (MODE_BTN_W + MODE_BTN_GAP);
         bool active = (z.mode == MODE_COMMANDS[i]) || (i == 1 && z.mode == "emergency heat");
         uint16_t bg = active ? modeColorFor(*tft, z.mode) : TFT_BLACK;
         uint16_t fg = active ? TFT_BLACK : TFT_WHITE;
@@ -192,16 +205,16 @@ void HvacPage::drawDetail() {
     } else {
         snprintf(buf, sizeof(buf), "--");
     }
-    tft->drawString(buf, 160, SETPOINT_Y + SETPOINT_H / 2, 4);
+    tft->drawString(buf, SCREEN_CX, SETPOINT_Y + SETPOINT_H / 2, 4);
     tft->setTextSize(1);
 
     tft->drawRect(FAN_X, FAN_Y, FAN_W, FAN_H, TFT_DARKGREY);
     String fanLabel = "FAN: " + z.fanMode;
     fanLabel.toUpperCase();
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
-    tft->drawString(fanLabel, 160, FAN_Y + FAN_H / 2, 4);
+    tft->drawString(fanLabel, SCREEN_CX, FAN_Y + FAN_H / 2, 4);
 
-    tft->drawFastHLine(10, FOOTER_Y, 300, TFT_DARKGREY);
+    tft->drawFastHLine(sx(10), FOOTER_Y, SCREEN_W - 2 * sx(10), TFT_DARKGREY);
     tft->setTextColor(TFT_SILVER, TFT_BLACK);
     WeatherData w = weather->data();
     if (w.valid) {
@@ -209,7 +222,7 @@ void HvacPage::drawDetail() {
     } else {
         snprintf(buf, sizeof(buf), "Outside: --");
     }
-    tft->drawString(buf, 160, FOOTER_Y + FOOTER_H / 2, 4);
+    tft->drawString(buf, SCREEN_CX, FOOTER_Y + FOOTER_H / 2, 4);
 
     tft->setTextDatum(TL_DATUM);
 }
@@ -229,7 +242,7 @@ void HvacPage::handleDetailTap(int x, int y) {
     }
 
     for (int i = 0; i < 4; i++) {
-        int bx = 4 + i * (MODE_BTN_W + MODE_BTN_GAP);
+        int bx = MODE_BTN_X0 + i * (MODE_BTN_W + MODE_BTN_GAP);
         if (hitTest(x, y, bx, MODE_BTN_Y, MODE_BTN_W, MODE_BTN_H)) {
             // Distinct chime here (not the plain click) -- this is the
             // button that actually turns a unit on/off/heat/cool, more
