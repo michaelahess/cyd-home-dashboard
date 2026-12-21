@@ -1,4 +1,5 @@
 #include "uptime_page.h"
+#include "../screen.h"
 
 #include "../ha_client.h"
 
@@ -12,22 +13,22 @@ void UptimePage::begin(TFT_eSPI &tftRef, const UptimeKumaManager &kumaRef) {
 }
 
 void UptimePage::onShow() {
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
     tft->setTextDatum(TC_DATUM);
-    tft->drawString("System Status", 160, 4, 4);
+    tft->drawString("System Status", SCREEN_CX, 4, 4);
     tft->setTextDatum(TL_DATUM);
     lastDrawMs = 0;
     hasLastDrawn = false;
 }
 
 void UptimePage::drawAll() {
-    tft->fillRect(0, 30, 320, 210, TFT_BLACK);
+    tft->fillRect(0, sy(30), SCREEN_W, SCREEN_H - sy(30), TFT_BLACK);
 
     if (!kuma->configLoaded()) {
         tft->setTextColor(TFT_WHITE, TFT_BLACK);
         tft->setTextDatum(MC_DATUM);
-        tft->drawString("Loading...", 160, 120, 4);
+        tft->drawString("Loading...", SCREEN_CX, SCREEN_H / 2, 4);
         tft->setTextDatum(TL_DATUM);
         return;
     }
@@ -42,11 +43,11 @@ void UptimePage::drawAll() {
     snprintf(buf, sizeof(buf), "%d / %d Up", up, total);
     tft->setTextDatum(TC_DATUM);
     tft->setTextColor(down == 0 ? green : TFT_WHITE, TFT_BLACK);
-    tft->drawString(buf, 160, 40, 4);
+    tft->drawString(buf, SCREEN_CX, sy(40), 4);
 
     if (down == 0) {
         // Happy checkmark: green circle with a white check inside.
-        constexpr int CX = 160, CY = 130, R = 45;
+        constexpr int CX = SCREEN_CX, CY = sy(130), R = sy(45);
         tft->fillCircle(CX, CY, R, green);
         tft->drawLine(CX - 20, CY, CX - 5, CY + 17, TFT_WHITE);
         tft->drawLine(CX - 19, CY + 1, CX - 4, CY + 18, TFT_WHITE);
@@ -54,13 +55,13 @@ void UptimePage::drawAll() {
         tft->drawLine(CX - 4, CY + 18, CX + 25, CY - 16, TFT_WHITE);
         tft->setTextDatum(TC_DATUM);
         tft->setTextColor(green, TFT_BLACK);
-        tft->drawString("All Systems Operational", 160, 190, 4);
+        tft->drawString("All Systems Operational", SCREEN_CX, sy(190), 4);
     } else {
         tft->setTextDatum(TL_DATUM);
         tft->setTextColor(red, TFT_BLACK);
-        int y = 70;
-        for (int i = 0; i < down && y < 230; i++) {
-            tft->drawString(String("- ") + kuma->downName(i), 20, y, 4);
+        int y = sy(70);
+        for (int i = 0; i < down && y < SCREEN_H - 10; i++) {
+            tft->drawString(String("- ") + kuma->downName(i), sx(20), y, 4);
             y += 26;
         }
     }
@@ -69,10 +70,10 @@ void UptimePage::drawAll() {
 }
 
 void UptimePage::drawHaStatus() {
-    tft->fillRect(0, 222, 320, 18, TFT_BLACK);
+    tft->fillRect(0, SCREEN_H - 18, SCREEN_W, 18, TFT_BLACK);
     tft->setTextColor(TFT_DARKGREY, TFT_BLACK);
     tft->setTextDatum(BC_DATUM);
-    tft->drawString("HA: " + lastHaStatus, 160, 239, 2);
+    tft->drawString("HA: " + lastHaStatus, SCREEN_CX, SCREEN_H - 1, 2);
     tft->setTextDatum(TL_DATUM);
 }
 

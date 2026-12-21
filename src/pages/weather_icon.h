@@ -13,3 +13,10 @@
 // rain=cyan, etc.) -- used for night mode, where the ask was for the icon
 // to read as "the same shade of red as everything else", not multicolored.
 void drawWeatherIcon(TFT_eSPI &tft, WeatherIcon icon, int cx, int cy, int scale, int monochromeOverride = -1);
+
+// Temperature colouring (degrees F). Lows run pale-cyan -> deep blue as it
+// gets colder; highs run pale-yellow -> amber -> orange -> red as it gets hotter;
+// weatherTempColor() is the full cold-blue to hot-red ramp for a single reading.
+uint16_t weatherLowColor(float tempF);
+uint16_t weatherHighColor(float tempF);
+uint16_t weatherTempColor(float tempF);

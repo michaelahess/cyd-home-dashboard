@@ -44,6 +44,8 @@ private:
     bool lastPowerValid = false;
     int lastBatteryDrawn = -9999;
     int lastLoadDrawn = -9999;
+    int lastShedBatteryDrawn = -9999;
+    int lastShedLoadDrawn = -9999;
 
     void drawTime(const struct tm &timeinfo);
     void drawDate(const struct tm &timeinfo);

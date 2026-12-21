@@ -2,6 +2,8 @@
 
 #include <TJpg_Decoder.h>
 
+#include "../screen.h"
+
 #if defined(CYD_BIG)
 #include <Arduino_GFX_Library.h>
 
@@ -15,8 +17,13 @@ int g_offsetY = 0;
 
 // Contrast / saturation boost -- the camera snapshots are flat and this TN
 // panel washes them out further. x100 values: 100 = unchanged.
+#if defined(CYD_BIG)
+constexpr int CONTRAST_X100 = 100;   // IPS panel isn't washed out; the boost just crushed
+constexpr int SATURATION_X100 = 100; // IR/night frames into harsh black and white
+#else
 constexpr int CONTRAST_X100 = 140;
 constexpr int SATURATION_X100 = 140;
+#endif
 
 inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -99,6 +106,18 @@ void CameraPage::begin(TFT_eSPI &tftRef, UnifiCameraManager &camRef) {
     tft = &tftRef;
     cam = &camRef;
     g_tft = &tftRef;
+    // Start on the configured default camera (UNIFI_DEFAULT_CAMERA in secrets.h), else the first.
+    camIndex = 0;
+    String want = UNIFI_DEFAULT_CAMERA;
+    want.toLowerCase();
+    for (int i = 0; want.length() && i < UnifiCameraManager::numCameras(); i++) {
+        String name = UnifiCameraManager::cameraName(i);
+        name.toLowerCase();
+        if (name == want) {
+            camIndex = i;
+            break;
+        }
+    }
 #if defined(CYD_BIG)
     TJpgDec.setCallback(bigOutput);
 #else
@@ -122,7 +141,7 @@ void CameraPage::onShow() {
     cam->markViewed(camIndex);
     return;
 #endif
-    tft->fillScreen(TFT_BLACK);
+    clearScreen(*tft);
     tft->setTextColor(TFT_WHITE, TFT_BLACK);
     tft->setTextDatum(MC_DATUM);
     tft->drawString("Connecting...", 160, 120, 4);
@@ -217,7 +236,7 @@ void CameraPage::drawFrame() {
     g_offsetY = (224 - outH) / 2;
     if (g_offsetY < 0) g_offsetY = 0;
     if (!gotFrame) {
-        tft->fillScreen(TFT_BLACK);  // clear the "Connecting..." text once
+        clearScreen(*tft);  // clear the "Connecting..." text once
         lastStatusDrawn = "";
         gotFrame = true;
     }
