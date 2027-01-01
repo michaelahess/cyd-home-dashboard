@@ -76,17 +76,23 @@ bool UptimeKumaManager::fetchStatuses() {
     // device (tried buffering as a String, then stream-parsing with a
     // filter -- both hit truncation/chunked-encoding issues). Each
     // monitor's individual badge endpoint is ~1KB plain text containing
-    // "Status: Up" or "Status: Down", which is simple and robust even if
+    // "Status: Up", "Status: Down" or "Status: Maintenance", which is simple and robust even if
     // it means one small request per monitor instead of one big one.
     bool anyOk = false;
     for (int i = 0; i < numMonitors; i++) {
         String url = String(UPTIME_KUMA_BASE_URL) + "/api/badge/" + String(monitors[i].id) + "/status";
         String payload;
         if (httpGet(url, payload)) {
+            anyOk = true;
+            // A monitor inside a Kuma maintenance window (the nightly backup
+            // window) reports "Status: Maintenance". That is neither up nor
+            // down, so keep the last-known state instead of showing an outage.
+            if (payload.indexOf("Status: Maintenance") >= 0) {
+                continue;
+            }
             bool up = payload.indexOf("Status: Up") >= 0;
             DataLock lock;
             monitors[i].up = up;
-            anyOk = true;
         }
         // On a failed request, keep that monitor's last-known state rather
         // than guessing.
